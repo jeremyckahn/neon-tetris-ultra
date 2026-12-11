@@ -1,23 +1,32 @@
 import { useRef } from 'react'
-import * as audio from '../game/audio.js'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import * as audio from '../game/audio'
+import type { UseGameResult } from '../hooks/useGame'
+
+interface ButtonProps {
+  onFire: () => void
+  className?: string
+  label: string
+  children: ReactNode
+}
 
 // Button that fires once, then auto-repeats while held (for left/right).
-function RepeatButton({ onFire, className = '', label, children }) {
-  const timers = useRef({ to: null, iv: null })
-  const stop = () => {
-    clearTimeout(timers.current.to)
-    clearInterval(timers.current.iv)
+function RepeatButton({ onFire, className = '', label, children }: ButtonProps) {
+  const timers = useRef<{ to: number | null; iv: number | null }>({ to: null, iv: null })
+  const stop = (): void => {
+    if (timers.current.to !== null) window.clearTimeout(timers.current.to)
+    if (timers.current.iv !== null) window.clearInterval(timers.current.iv)
     timers.current.to = null
     timers.current.iv = null
   }
-  const start = (e) => {
+  const start = (e: ReactPointerEvent<HTMLButtonElement>): void => {
     e.preventDefault()
     e.stopPropagation()
     audio.initAudio()
     onFire()
     stop()
-    timers.current.to = setTimeout(() => {
-      timers.current.iv = setInterval(onFire, 80)
+    timers.current.to = window.setTimeout(() => {
+      timers.current.iv = window.setInterval(onFire, 80)
     }, 240)
   }
   return (
@@ -36,14 +45,16 @@ function RepeatButton({ onFire, className = '', label, children }) {
 }
 
 // Button that holds a state while pressed (soft drop).
-function HoldButton({ onHold, className = '', label, children }) {
-  const start = (e) => {
+function HoldButton({
+  onHold, className = '', label, children,
+}: Omit<ButtonProps, 'onFire'> & { onHold: (on: boolean) => void }) {
+  const start = (e: ReactPointerEvent<HTMLButtonElement>): void => {
     e.preventDefault()
     e.stopPropagation()
     audio.initAudio()
     onHold(true)
   }
-  const stop = () => onHold(false)
+  const stop = (): void => onHold(false)
   return (
     <button
       className={`tc-btn ${className}`}
@@ -59,7 +70,7 @@ function HoldButton({ onHold, className = '', label, children }) {
   )
 }
 
-function TapButton({ onFire, className = '', label, children }) {
+function TapButton({ onFire, className = '', label, children }: ButtonProps) {
   return (
     <button
       className={`tc-btn ${className}`}
@@ -77,7 +88,7 @@ function TapButton({ onFire, className = '', label, children }) {
   )
 }
 
-export default function TouchControls({ game }) {
+export default function TouchControls({ game }: { game: UseGameResult }) {
   const { api } = game
   return (
     <div className="touch-controls">

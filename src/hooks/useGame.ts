@@ -1,18 +1,75 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Engine } from '../game/engine.js'
+import type { MutableRefObject } from 'react'
+import { Engine } from '../game/engine'
+import type { ClearEvent, HudData } from '../game/engine'
 import {
   makeFx, addShake, addFlash, clearBurst, perfectClearBurst, drawFrame,
-} from '../game/renderer.js'
-import * as audio from '../game/audio.js'
-import { DAS_MS, ARR_MS } from '../game/constants.js'
+} from '../game/renderer'
+import type { Fx, View } from '../game/renderer'
+import * as audio from '../game/audio'
+import { DAS_MS, ARR_MS } from '../game/constants'
 
 const SETTINGS_KEY = '***'
 const BEST_KEY = '***'
-const DEFAULT_SETTINGS = { sound: true, music: true, ghost: true, shake: true }
 
-function loadJSON(key, fallback) {
+export interface GameSettings {
+  sound: boolean
+  music: boolean
+  ghost: boolean
+  shake: boolean
+}
+
+const DEFAULT_SETTINGS: GameSettings = { sound: true, music: true, ghost: true, shake: true }
+
+export interface BestScore {
+  score: number
+  lines: number
+  level: number
+  date?: number
+}
+
+export type PopupKind = 'clear' | 'tetris' | 'tspin' | 'combo' | 'perfect' | 'level'
+
+export interface Popup {
+  id: number
+  text: string
+  kind: PopupKind
+}
+
+export interface GameApi {
+  move(dx: number): void
+  rotate(dir: number): void
+  hardDrop(): void
+  hold(): void
+  softDrop(on: boolean): void
+  softStep(): boolean
+  start(): void
+  restart(): void
+  pauseToggle(): void
+}
+
+export interface UseGameResult {
+  engine: Engine
+  hud: HudData
+  popups: Popup[]
+  settings: GameSettings
+  best: BestScore
+  isNewBest: boolean
+  api: GameApi
+  viewRef: MutableRefObject<View | null>
+  canvasRef: MutableRefObject<HTMLCanvasElement | null>
+  updateSettings(patch: Partial<GameSettings>): void
+}
+
+interface DasState {
+  held: boolean
+  t: number
+  acc: number
+}
+
+function loadJSON<T>(key: string, fallback: T): T {
   try {
-    const v = JSON.parse(localStorage.getItem(key))
+    const v = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<T> | null
     return v ? { ...fallback, ...v } : fallback
   } catch {
     return fallback
@@ -21,28 +78,32 @@ function loadJSON(key, fallback) {
 
 const POPUP_COLORS = ['#ff0a54', '#ff8500', '#ffd60a', '#38b000', '#00e5ff', '#3a86ff', '#c77dff']
 
-export function useGame() {
-  const engineRef = useRef(null)
+export function useGame(): UseGameResult {
+  const engineRef = useRef<Engine | null>(null)
   if (!engineRef.current) engineRef.current = new Engine()
   const engine = engineRef.current
 
-  const fxRef = useRef(null)
+  const fxRef = useRef<Fx | null>(null)
   if (!fxRef.current) fxRef.current = makeFx()
-  const viewRef = useRef(null)
-  const canvasRef = useRef(null)
+  const viewRef = useRef<View | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const popupId = useRef(0)
-  const keysRef = useRef({
+  const keysRef = useRef<{ left: DasState; right: DasState }>({
     left: { held: false, t: 0, acc: 0 },
     right: { held: false, t: 0, acc: 0 },
   })
 
-  const [hud, setHud] = useState(() => engine.getHud())
-  const [popups, setPopups] = useState([])
-  const [settings, setSettings] = useState(() => loadJSON(SETTINGS_KEY, DEFAULT_SETTINGS))
-  const [best, setBest] = useState(() => loadJSON(BEST_KEY, { score: 0, lines: 0, level: 1 }))
+  const [hud, setHud] = useState<HudData>(() => engine.getHud())
+  const [popups, setPopups] = useState<Popup[]>([])
+  const [settings, setSettings] = useState<GameSettings>(() =>
+    loadJSON(SETTINGS_KEY, DEFAULT_SETTINGS),
+  )
+  const [best, setBest] = useState<BestScore>(() =>
+    loadJSON(BEST_KEY, { score: 0, lines: 0, level: 1 }),
+  )
   const [isNewBest, setIsNewBest] = useState(false)
 
-  const settingsRef = useRef(settings)
+  const settingsRef = useRef<GameSettings>(settings)
   settingsRef.current = settings
 
   // ----- HUD sync -----
@@ -51,7 +112,7 @@ export function useGame() {
     const h = engine.getHud()
     setHud((prev) => {
       if (prev.next.join(',') !== h.next.join(',')) return h
-      for (const k of Object.keys(h)) {
+      for (const k of Object.keys(h) as (keyof HudData)[]) {
         if (k === 'next' || k === 'elapsedMs') continue
         if (prev[k] !== h[k]) return h
       }
@@ -60,25 +121,26 @@ export function useGame() {
   }, [engine])
 
   useEffect(() => {
-    const iv = setInterval(() => {
+    const iv = window.setInterval(() => {
       const e = engine.getHud().elapsedMs
       setHud((prev) => (prev.elapsedMs === e ? prev : { ...prev, elapsedMs: e }))
     }, 500)
-    return () => clearInterval(iv)
+    return () => window.clearInterval(iv)
   }, [engine])
 
   // ----- Popups -----
 
-  const pushPopup = useCallback((text, kind) => {
+  const pushPopup = useCallback((text: string, kind: PopupKind) => {
     const id = ++popupId.current
     setPopups((p) => [...p.slice(-5), { id, text, kind }])
-    setTimeout(() => setPopups((p) => p.filter((x) => x.id !== id)), 1500)
+    window.setTimeout(() => setPopups((p) => p.filter((x) => x.id !== id)), 1500)
   }, [])
 
   const handleClear = useCallback(
-    (evt) => {
+    (evt: ClearEvent) => {
       const fx = fxRef.current
       const view = viewRef.current
+      if (!fx) return
 
       audio.play('clear', evt.count)
       if (evt.tspin) audio.play('tspin')
@@ -90,13 +152,13 @@ export function useGame() {
         addFlash(fx, evt.rows)
         clearBurst(
           fx, evt.rows,
-          (c, r) => POPUP_COLORS[(c + r) % POPUP_COLORS.length],
+          (c, r) => POPUP_COLORS[(c + r) % POPUP_COLORS.length] as string,
           view.cell, 0, 0,
         )
       }
       addShake(fx, 2 + evt.count * 3 + (evt.tspin ? 5 : 0) + (evt.perfect ? 8 : 0))
       if (evt.perfect && view) {
-        perfectClearBurst(fx, view.cell, view.boardW, view.boardH)
+        perfectClearBurst(fx, view.boardW, view.boardH)
       }
 
       if (evt.label) {
@@ -113,6 +175,7 @@ export function useGame() {
 
   useEffect(() => {
     const fx = fxRef.current
+    if (!fx) return undefined
     const unsub = engine.on((evt) => {
       switch (evt.type) {
         case 'move':
@@ -138,7 +201,9 @@ export function useGame() {
           const s = engine.score
           setBest((prev) => {
             if (s > prev.score) {
-              const nb = { score: s, lines: engine.lines, level: engine.level, date: Date.now() }
+              const nb: BestScore = {
+                score: s, lines: engine.lines, level: engine.level, date: Date.now(),
+              }
               try { localStorage.setItem(BEST_KEY, JSON.stringify(nb)) } catch { /* ignore */ }
               setIsNewBest(true)
               return nb
@@ -161,7 +226,7 @@ export function useGame() {
 
   // ----- Actions -----
 
-  const api = useMemo(() => ({
+  const api = useMemo<GameApi>(() => ({
     move: (dx) => engine.move(dx),
     rotate: (dir) => engine.rotate(dir),
     hardDrop: () => engine.hardDrop(),
@@ -184,7 +249,7 @@ export function useGame() {
     },
   }), [engine])
 
-  const updateSettings = useCallback((patch) => {
+  const updateSettings = useCallback((patch: Partial<GameSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch }
       try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(next)) } catch { /* ignore */ }
@@ -196,10 +261,10 @@ export function useGame() {
   // ----- Main loop: DAS/ARR + gravity + render -----
 
   useEffect(() => {
-    let raf
+    let raf = 0
     let last = performance.now()
 
-    const stepDas = (dir, dt) => {
+    const stepDas = (dir: 'left' | 'right', dt: number): void => {
       const s = keysRef.current[dir]
       if (!s.held) { s.t = 0; s.acc = 0; return }
       if (engine.gameState !== 'playing') return
@@ -213,7 +278,7 @@ export function useGame() {
       }
     }
 
-    const loop = (now) => {
+    const loop = (now: number): void => {
       const dt = Math.min(64, now - last)
       last = now
       stepDas('left', dt)
@@ -221,9 +286,13 @@ export function useGame() {
       engine.update(dt)
       const canvas = canvasRef.current
       const view = viewRef.current
-      if (canvas && view) {
+      const fx = fxRef.current
+      if (canvas && view && fx) {
         const ctx = canvas.getContext('2d')
-        if (ctx) drawFrame(ctx, engine, fxRef.current, view, settingsRef.current)
+        if (ctx) {
+          const s = settingsRef.current
+          drawFrame(ctx, engine, fx, view, { ghost: s.ghost, shakeEnabled: s.shake })
+        }
       }
       raf = requestAnimationFrame(loop)
     }
@@ -234,7 +303,7 @@ export function useGame() {
   // ----- Keyboard -----
 
   useEffect(() => {
-    const down = (e) => {
+    const down = (e: KeyboardEvent): void => {
       audio.initAudio()
       const k = e.key
       const code = e.code
@@ -307,7 +376,7 @@ export function useGame() {
       }
     }
 
-    const up = (e) => {
+    const up = (e: KeyboardEvent): void => {
       switch (e.code) {
         case 'ArrowLeft':
           keysRef.current.left.held = false
@@ -334,12 +403,13 @@ export function useGame() {
   // ----- Auto-pause when the app loses focus -----
 
   useEffect(() => {
-    const onVis = () => { if (document.hidden) engine.pause() }
-    const onBlur = () => engine.pause()
+    const onVis = (): void => { if (document.hidden) engine.pause() }
+    const onBlur = (): void => { engine.pause() }
     document.addEventListener('visibilitychange', onVis)
-    window.addEventListener('blur', () => engine.pause())
+    window.addEventListener('blur', onBlur)
     return () => {
       document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener('blur', onBlur)
     }
   }, [engine])
 
@@ -349,7 +419,7 @@ export function useGame() {
     audio.setAudioSettings(settings)
     if (hud.gameState === 'playing' && settings.music) audio.syncMusic(true)
     else audio.stopMusic()
-  }, [hud.gameState, settings.music, settings.sound, settings])
+  }, [hud.gameState, settings])
 
   return {
     engine,

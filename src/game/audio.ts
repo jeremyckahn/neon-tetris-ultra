@@ -2,7 +2,21 @@
 // soundtrack is a chiptune scheduler playing "Korobeiniki" (public-domain
 // Russian folk melody, the classic Tetris theme).
 
-const NOTE_FREQS = {
+export interface AudioSettings {
+  sound: boolean
+  music: boolean
+}
+
+export type SfxName =
+  | 'move' | 'rotate' | 'hold' | 'lock' | 'harddrop' | 'clear'
+  | 'tspin' | 'combo' | 'perfect' | 'levelup' | 'gameover' | 'ui' | 'start'
+
+type NoteName =
+  | 'REST' | 'G3' | 'GS3' | 'A3' | 'B3' | 'C4' | 'D4' | 'E4' | 'F4' | 'FS4'
+  | 'G4' | 'GS4' | 'A4' | 'B4' | 'C5' | 'CS5' | 'D5' | 'DS5' | 'E5' | 'F5'
+  | 'FS5' | 'G5' | 'GS5' | 'A5'
+
+const NOTE_FREQS: Record<NoteName, number> = {
   REST: 0,
   G3: 196.0, GS3: 207.65, A3: 220.0, B3: 246.94,
   C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, FS4: 369.99, G4: 392.0,
@@ -11,8 +25,8 @@ const NOTE_FREQS = {
   FS5: 739.99, G5: 783.99, GS5: 830.61, A5: 880.0,
 }
 
-// [note, durationInBeats] — arrangement based on flutetunes.com/tunes.php?id=192
-const MELODY = [
+/** [note, durationInBeats] — arrangement based on flutetunes.com/tunes.php?id=192 */
+const MELODY: [NoteName, number][] = [
   ['E5',1],['B4',0.5],['C5',0.5],['D5',1],['C5',0.5],['B4',0.5],
   ['A4',1],['A4',0.5],['C5',0.5],['E5',1],['D5',0.5],['C5',0.5],
   ['B4',1.5],['C5',0.5],['D5',1],['E5',1],
@@ -33,7 +47,7 @@ const MELODY = [
 ]
 
 // Bassline: one root per measure of the A section, pumped as eighths.
-const BASS_ROOTS = [
+const BASS_ROOTS: NoteName[] = [
   'A3','A3','A3','A3', 'D4','C4','B3','A3',
   'A3','A3','E4','A3', 'D4','C4','B3','A3',
 ]
@@ -41,22 +55,24 @@ const BASS_ROOTS = [
 const TEMPO_BPM = 150
 const BEAT_SEC = 60 / TEMPO_BPM
 
-let ctx = null
-let master = null
-let sfxBus = null
-let musicBus = null
-let noiseBuf = null
+let ctx: AudioContext | null = null
+let master: GainNode | null = null
+let sfxBus: GainNode | null = null
+let musicBus: GainNode | null = null
+let noiseBuf: AudioBuffer | null = null
 
-let settings = { sound: true, music: true }
-let musicTimer = null
-let musicStopFn = null
+let settings: AudioSettings = { sound: true, music: true }
+let musicTimer: number | null = null
+let musicStopFn: (() => void) | null = null
 
-export function initAudio() {
+export function initAudio(): void {
   if (ctx) {
-    if (ctx.state === 'suspended') ctx.resume()
+    if (ctx.state === 'suspended') void ctx.resume()
     return
   }
-  const AC = window.AudioContext || window.webkitAudioContext
+  const AC: typeof AudioContext | undefined =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
   if (!AC) return
   ctx = new AC()
   master = ctx.createGain()
@@ -70,25 +86,37 @@ export function initAudio() {
   musicBus.connect(master)
 
   // Shared noise buffer for percussive SFX.
-  const len = ctx.sampleRate * 0.5
+  const len = Math.floor(ctx.sampleRate * 0.5)
   noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate)
   const data = noiseBuf.getChannelData(0)
   for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1
 }
 
-export function setAudioSettings(next) {
+export function setAudioSettings(next: Partial<AudioSettings>): void {
   settings = { ...settings, ...next }
   if (musicBus) musicBus.gain.value = settings.music ? 0.16 : 0
 }
 
-function env(gainNode, t0, peak, attack, decay) {
+interface BlipOpts {
+  freq?: number
+  end?: number
+  type?: OscillatorType
+  dur?: number
+  vol?: number
+  at?: number
+}
+
+function env(gainNode: GainNode, t0: number, peak: number, attack: number, decay: number): void {
   const g = gainNode.gain
   g.setValueAtTime(0.0001, t0)
   g.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t0 + attack)
   g.exponentialRampToValueAtTime(0.0001, t0 + attack + decay)
 }
 
-function blip({ freq = 440, end = freq, type = 'square', dur = 0.08, vol = 0.5, at = 0 }) {
+function blip(opts: BlipOpts = {}): void {
+  if (!ctx || !sfxBus) return
+  const { freq = 440, type = 'square', dur = 0.08, vol = 0.5, at = 0 } = opts
+  const end = opts.end ?? freq
   const t0 = ctx.currentTime + at
   const osc = ctx.createOscillator()
   const g = ctx.createGain()
@@ -101,7 +129,16 @@ function blip({ freq = 440, end = freq, type = 'square', dur = 0.08, vol = 0.5, 
   osc.stop(t0 + dur + 0.1)
 }
 
-function noise({ dur = 0.1, vol = 0.3, at = 0, hp = 800 }) {
+interface NoiseOpts {
+  dur?: number
+  vol?: number
+  at?: number
+  hp?: number
+}
+
+function noise(opts: NoiseOpts = {}): void {
+  if (!ctx || !sfxBus || !noiseBuf) return
+  const { dur = 0.1, vol = 0.3, at = 0, hp = 800 } = opts
   const t0 = ctx.currentTime + at
   const src = ctx.createBufferSource()
   src.buffer = noiseBuf
@@ -115,15 +152,23 @@ function noise({ dur = 0.1, vol = 0.3, at = 0, hp = 800 }) {
   src.stop(t0 + dur + 0.1)
 }
 
-function chord(freqs, { type = 'square', dur = 0.3, vol = 0.25, spread = 0.03 } = {}) {
+interface ChordOpts {
+  type?: OscillatorType
+  dur?: number
+  vol?: number
+  spread?: number
+}
+
+function chord(freqs: number[], opts: ChordOpts = {}): void {
+  const { type = 'square', dur = 0.3, vol = 0.25, spread = 0.03 } = opts
   freqs.forEach((f, i) =>
     blip({ freq: f, type, dur, vol: vol / Math.sqrt(freqs.length), at: i * spread }),
   )
 }
 
-export function play(name, param = 0) {
+export function play(name: SfxName, param = 0): void {
   if (!ctx || !settings.sound) return
-  if (ctx.state === 'suspended') ctx.resume()
+  if (ctx.state === 'suspended') void ctx.resume()
   switch (name) {
     case 'move':
       blip({ freq: 220, end: 190, type: 'square', dur: 0.03, vol: 0.12 })
@@ -169,7 +214,7 @@ export function play(name, param = 0) {
       noise({ dur: 0.5, vol: 0.12, hp: 4000 })
       break
     case 'levelup':
-      ;[523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
         blip({ freq: f, type: 'square', dur: 0.1, vol: 0.25, at: i * 0.07 }),
       )
       break
@@ -190,51 +235,29 @@ export function play(name, param = 0) {
 
 // ----- Chiptune scheduler -----
 
-function scheduleMelodyNote(note, beatDur, at, index) {
-  const freq = NOTE_FREQS[note]
-  if (!freq) return
-  const dur = beatDur * 0.9
-  // Lead: slightly detuned pair of squares = fat chiptune voice.
-  for (const detune of [-6, 6]) {
-    const osc = ctx.createOscillator()
-    const g = ctx.createGain()
-    osc.type = 'square'
-    osc.frequency.value = freq
-    osc.detune.value = detune
-    const t0 = at
-    g.gain.setValueAtTime(0.0001, t0)
-    g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.01)
-    g.gain.setValueAtTime(0.5, t0 + dur - 0.05)
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
-    osc.connect(g).connect(musicBus)
-    osc.start(t0)
-    osc.stop(t0 + dur + 0.05)
-  }
-  // Bass: root fifth down, octave pump on every beat of the measure.
-  const measure = Math.floor(index % MELODY.length) // rough; bass uses its own clock below
-}
-
-export function startMusic() {
-  if (!ctx || musicTimer) return
-  if (ctx.state === 'suspended') ctx.resume()
+export function startMusic(): void {
+  if (!ctx || !musicBus || musicTimer !== null) return
+  if (ctx.state === 'suspended') void ctx.resume()
+  const audioCtx = ctx
+  const bus = musicBus
 
   let melodyIndex = 0
-  let melodyTime = ctx.currentTime + 0.1
+  let melodyTime = audioCtx.currentTime + 0.1
   let bassIndex = 0
-  let bassTime = ctx.currentTime + 0.1
+  let bassTime = audioCtx.currentTime + 0.1
   let stopped = false
 
   const LOOKAHEAD = 0.4
-  const tick = () => {
+  const tick = (): void => {
     if (stopped) return
-    while (melodyTime < ctx.currentTime + LOOKAHEAD) {
-      const [note, beats] = MELODY[melodyIndex]
+    while (melodyTime < audioCtx.currentTime + LOOKAHEAD) {
+      const [note, beats] = MELODY[melodyIndex] as [NoteName, number]
       const dur = beats * BEAT_SEC
       const freq = NOTE_FREQS[note]
       if (freq) {
         for (const detune of [-7, 7]) {
-          const osc = ctx.createOscillator()
-          const g = ctx.createGain()
+          const osc = audioCtx.createOscillator()
+          const g = audioCtx.createGain()
           osc.type = 'square'
           osc.frequency.value = freq
           osc.detune.value = detune
@@ -244,7 +267,7 @@ export function startMusic() {
           g.gain.exponentialRampToValueAtTime(0.55, t0 + 0.012)
           g.gain.setValueAtTime(0.4, t0 + Math.max(noteDur - 0.06, 0.02))
           g.gain.exponentialRampToValueAtTime(0.0001, t0 + noteDur)
-          osc.connect(g).connect(musicBus)
+          osc.connect(g).connect(bus)
           osc.start(t0)
           osc.stop(t0 + noteDur + 0.05)
         }
@@ -252,18 +275,18 @@ export function startMusic() {
       melodyTime += dur
       melodyIndex = (melodyIndex + 1) % MELODY.length
     }
-    while (bassTime < ctx.currentTime + LOOKAHEAD) {
-      const root = NOTE_FREQS[BASS_ROOTS[bassIndex % BASS_ROOTS.length]] / 2
+    while (bassTime < audioCtx.currentTime + LOOKAHEAD) {
+      const root = NOTE_FREQS[BASS_ROOTS[bassIndex % BASS_ROOTS.length] as NoteName] / 2
       for (let e = 0; e < 4; e++) {
         const t0 = bassTime + e * BEAT_SEC * 0.5
-        const osc = ctx.createOscillator()
-        const g = ctx.createGain()
+        const osc = audioCtx.createOscillator()
+        const g = audioCtx.createGain()
         osc.type = 'triangle'
         osc.frequency.value = e % 2 === 0 ? root : root * 1.5
         g.gain.setValueAtTime(0.0001, t0)
         g.gain.exponentialRampToValueAtTime(0.7, t0 + 0.01)
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + BEAT_SEC * 0.45)
-        osc.connect(g).connect(musicBus)
+        osc.connect(g).connect(bus)
         osc.start(t0)
         osc.stop(t0 + BEAT_SEC * 0.5)
       }
@@ -273,20 +296,20 @@ export function startMusic() {
   }
 
   tick()
-  musicTimer = setInterval(tick, 100)
+  musicTimer = window.setInterval(tick, 100)
   musicStopFn = () => {
     stopped = true
-    clearInterval(musicTimer)
+    if (musicTimer !== null) window.clearInterval(musicTimer)
     musicTimer = null
   }
 }
 
-export function stopMusic() {
+export function stopMusic(): void {
   if (musicStopFn) musicStopFn()
   musicStopFn = null
 }
 
-export function syncMusic(shouldPlay) {
+export function syncMusic(shouldPlay: boolean): void {
   if (shouldPlay && settings.music) startMusic()
   else stopMusic()
 }

@@ -1,7 +1,9 @@
 // Zero-dependency production static server for dist/ with SPA fallback.
-// Usage: node server.mjs  (PORT / HOST env overrides)
+// Usage: node server.ts  (PORT / HOST env overrides)
+// Node >= 23 runs TypeScript directly via type stripping.
 
 import { createServer } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +12,7 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'dist')
 const PORT = Number(process.env.PORT || 4173)
 const HOST = process.env.HOST || '0.0.0.0'
 
-const MIME = {
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -26,10 +28,10 @@ const MIME = {
   '.map': 'application/json',
 }
 
-const server = createServer(async (req, res) => {
+const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
   try {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
-    let pathname = decodeURIComponent(url.pathname)
+    const pathname = decodeURIComponent(url.pathname)
 
     // Resolve safely inside dist/ (no traversal).
     let filePath = normalize(join(ROOT, pathname))
@@ -57,7 +59,7 @@ const server = createServer(async (req, res) => {
 
     const body = await readFile(filePath)
     const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream'
-    const isHashedAsset = filePath.includes(`${join(ROOT, 'assets')}`)
+    const isHashedAsset = filePath.includes(join(ROOT, 'assets'))
     res.writeHead(200, {
       'content-type': type,
       'cache-control': isHashedAsset
@@ -66,7 +68,7 @@ const server = createServer(async (req, res) => {
       'x-content-type-options': 'nosniff',
     })
     res.end(body)
-  } catch (err) {
+  } catch {
     res.writeHead(500, { 'content-type': 'text/plain' }).end('Server error')
   }
 })

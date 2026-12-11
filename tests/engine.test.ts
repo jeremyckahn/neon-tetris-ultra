@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { Engine } from '../src/game/engine.js'
-import { COLS, TOTAL_ROWS, PIECE_TYPES, ROTATIONS } from '../src/game/constants.js'
+import { Engine } from '../src/game/engine'
+import { COLS, TOTAL_ROWS, PIECE_TYPES, ROTATIONS } from '../src/game/constants'
+import type { PieceType } from '../src/game/constants'
 
 // Deterministic RNG (mulberry32) so bag tests are reproducible.
-function seededRng(seed) {
+function seededRng(seed: number): () => number {
   let a = seed
   return () => {
     a |= 0
@@ -14,13 +15,13 @@ function seededRng(seed) {
   }
 }
 
-function playingEngine(seed = 42) {
+function playingEngine(seed = 42): Engine {
   const engine = new Engine({ rng: seededRng(seed) })
   engine.start()
   return engine
 }
 
-function moveToWall(engine) {
+function moveToWall(engine: Engine): void {
   while (engine.move(-1)) { /* slide left */ }
 }
 
@@ -32,7 +33,7 @@ describe('spawning & randomizer', () => {
 
   it('deals exactly two of each piece per 14 spawns (7-bag)', () => {
     const engine = new Engine({ rng: seededRng(7) })
-    const seen = []
+    const seen: PieceType[] = []
     engine.on((evt) => {
       if (evt.type === 'spawn') seen.push(evt.pieceType)
     })
@@ -64,16 +65,16 @@ describe('movement & rotation', () => {
     const engine = playingEngine()
     engine.spawn('I')
     for (let i = 0; i < 10; i++) engine.move(-1)
-    expect(engine.current.x).toBe(0)
+    expect(engine.current?.x).toBe(0)
   })
 
   it('returns to the original shape after four CW rotations', () => {
     const engine = playingEngine()
     engine.spawn('T')
-    const original = engine.current.cells
+    const original = engine.current?.cells
     for (let i = 0; i < 4; i++) engine.rotate(1)
-    expect(engine.current.cells).toEqual(original)
-    expect(engine.current.rot).toBe(0)
+    expect(engine.current?.cells).toEqual(original)
+    expect(engine.current?.rot).toBe(0)
   })
 
   it('performs the expected SRS floor kick for I at the bottom-left', () => {
@@ -81,14 +82,14 @@ describe('movement & rotation', () => {
     engine.spawn('I')
     moveToWall(engine)
     // Horizontal I rests on the floor at y = TOTAL_ROWS - 2 (filled row is matrix row 1)
-    engine.current.y = TOTAL_ROWS - 2
+    if (engine.current) engine.current.y = TOTAL_ROWS - 2
     const ok = engine.rotate(1)
     expect(ok).toBe(true)
-    expect(engine.current.rot).toBe(1)
+    expect(engine.current?.rot).toBe(1)
     // The only viable kick is the 5th test: (+1 dx, +2 up) => screen dy = -2
     expect(engine.lastKickIndex).toBe(4)
-    expect(engine.current.x).toBe(1)
-    expect(engine.current.y).toBe(TOTAL_ROWS - 4)
+    expect(engine.current?.x).toBe(1)
+    expect(engine.current?.y).toBe(TOTAL_ROWS - 4)
   })
 
   it('hard drop scores 2 points per cell and locks the piece', () => {
@@ -128,17 +129,16 @@ describe('line clears & scoring', () => {
         if (c !== 2) engine.board[r][c] = 'S'
       }
     }
-    const events = []
-    engine.on((evt) => { if (evt.type === 'clear') events.push(evt) })
+    const events: number[] = []
+    engine.on((evt) => { if (evt.type === 'clear') events.push(evt.count) })
     engine.spawn('I')
     moveToWall(engine)
     engine.rotate(1) // vertical; occupies matrix column 2 => board column 2 at x=0
     const dist = engine.hardDrop()
     expect(engine.lines).toBe(4)
     expect(engine.stats.tetrises).toBe(1)
-    const evt = events[events.length - 1]
-    expect(evt.count).toBe(4)
-    expect(evt.perfect).toBe(true)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toBe(4)
     // 800 (tetris) + 2000 (perfect clear) + hard drop points, level 1
     expect(engine.score).toBe(dist * 2 + 2800)
     // Board is completely empty after the perfect clear
@@ -147,22 +147,26 @@ describe('line clears & scoring', () => {
 
   it('applies combo and back-to-back multipliers', () => {
     const engine = playingEngine()
-    const clearEvents = []
-    engine.on((evt) => { if (evt.type === 'clear') clearEvents.push(evt) })
+    const clearEvents: { count: number; b2b: boolean; combo: number }[] = []
+    engine.on((evt) => {
+      if (evt.type === 'clear') {
+        clearEvents.push({ count: evt.count, b2b: evt.b2b, combo: evt.combo })
+      }
+    })
 
     // Stray cell high up (clear of the I's fall path) keeps every clear off
     // "perfect clear" territory
     engine.board[2][9] = 'J'
 
     // Two consecutive vertical-I tetrises through a column-2 gap
-    const fillForTetris = () => {
+    const fillForTetris = (): void => {
       for (let r = TOTAL_ROWS - 4; r < TOTAL_ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
           if (c !== 2) engine.board[r][c] = 'J'
         }
       }
     }
-    const dropVerticalI = () => {
+    const dropVerticalI = (): number => {
       engine.spawn('I')
       moveToWall(engine)
       engine.rotate(1) // vertical, board column 2 at x=0
@@ -230,23 +234,23 @@ describe('gravity & hold', () => {
   it('falls one cell per second at level 1', () => {
     const engine = playingEngine()
     engine.spawn('O')
-    const y0 = engine.current.y
+    const y0 = engine.current?.y ?? 0
     engine.update(2500) // 2.5s => two gravity steps at level 1
-    expect(engine.current.y).toBe(y0 + 2)
+    expect(engine.current?.y).toBe(y0 + 2)
   })
 
   it('swaps hold once per piece', () => {
     const engine = playingEngine()
-    const first = engine.current.type
+    const first = engine.current?.type
     const nextBefore = engine.nextQueue[0]
     expect(engine.hold()).toBe(true)
     expect(engine.holdType).toBe(first)
-    expect(engine.current.type).toBe(nextBefore)
+    expect(engine.current?.type).toBe(nextBefore)
     expect(engine.holdUsed).toBe(true)
     // Second hold before locking is rejected
-    const heldType = engine.current.type
+    const heldType = engine.current?.type
     expect(engine.hold()).toBe(false)
-    expect(engine.current.type).toBe(heldType)
+    expect(engine.current?.type).toBe(heldType)
   })
 
   it('soft drop scores one point per cell', () => {

@@ -1,16 +1,19 @@
-import { SHAPES } from '../game/constants.js'
+import type { ReactNode } from 'react'
+import { SHAPES } from '../game/constants'
+import type { PieceType } from '../game/constants'
+import type { HudData } from '../game/engine'
+import type { UseGameResult } from '../hooks/useGame'
 
-export function formatTime(ms) {
+export function formatTime(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000))
   const m = Math.floor(s / 60)
   const h = Math.floor(m / 60)
-  const mm = String(h ? m % 60 : s % 60).padStart(2, '0')
   const ss = String(s % 60).padStart(2, '0')
   return h ? `${h}:${String(m % 60).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`
 }
 
 // Tiny CSS-grid preview of a tetromino.
-export function MiniPiece({ type, small = false }) {
+export function MiniPiece({ type, small = false }: { type: PieceType | null; small?: boolean }) {
   if (!type) return <div className={`mini mini--empty${small ? ' mini--small' : ''}`} />
   const def = SHAPES[type]
   let minR = 9, maxR = -1, minC = 9, maxC = -1
@@ -23,7 +26,7 @@ export function MiniPiece({ type, small = false }) {
   )
   const cols = maxC - minC + 1
   const rows = maxR - minR + 1
-  const cells = []
+  const cells: ReactNode[] = []
   for (let r = minR; r <= maxR; r++) {
     for (let c = minC; c <= maxC; c++) {
       cells.push(
@@ -51,16 +54,16 @@ export function MiniPiece({ type, small = false }) {
   )
 }
 
-function Stat({ label, value, big = false }) {
+function Stat({ label, value, big = false }: { label?: string; value: ReactNode; big?: boolean }) {
   return (
     <div className={`stat${big ? ' stat--big' : ''}`}>
-      <span className="stat-label">{label}</span>
+      {label && <span className="stat-label">{label}</span>}
       <span className="stat-value">{value}</span>
     </div>
   )
 }
 
-function Badges({ hud }) {
+function Badges({ hud }: { hud: HudData }) {
   return (
     <div className="badges">
       {hud.combo > 0 && <span className="badge badge--combo">COMBO ×{hud.combo}</span>}
@@ -69,7 +72,7 @@ function Badges({ hud }) {
   )
 }
 
-export function TopBar({ game }) {
+export function TopBar({ game }: { game: UseGameResult }) {
   const { hud, best, api, settings, updateSettings } = game
   return (
     <header className="topbar">
@@ -98,7 +101,7 @@ export function TopBar({ game }) {
   )
 }
 
-export function DesktopSides({ game }) {
+export function DesktopSides({ game }: { game: UseGameResult }) {
   const { hud, best, api } = game
   const pps = hud.elapsedMs > 1000 ? (hud.pieces / (hud.elapsedMs / 1000)).toFixed(1) : '0.0'
   return (
@@ -153,7 +156,7 @@ export function DesktopSides({ game }) {
   )
 }
 
-export function MobileHud({ game }) {
+export function MobileHud({ game }: { game: UseGameResult }) {
   const { hud } = game
   return (
     <div className="mobile-hud">

@@ -1,20 +1,34 @@
 import { useEffect, useRef } from 'react'
-import { COLS, ROWS } from '../game/constants.js'
-import * as audio from '../game/audio.js'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { COLS, ROWS } from '../game/constants'
+import * as audio from '../game/audio'
+import type { UseGameResult } from '../hooks/useGame'
+
+interface TouchState {
+  id: number
+  startX: number
+  startY: number
+  lastX: number
+  lastY: number
+  startT: number
+  accX: number
+  accY: number
+  moved: boolean
+}
 
 // Board canvas + pointer-gesture layer (drag to move, drag down to soft drop,
 // swipe up to hard drop, tap to rotate, second finger to hold).
-export default function BoardCanvas({ game }) {
+export default function BoardCanvas({ game }: { game: UseGameResult }) {
   const { canvasRef, viewRef, api } = game
-  const wrapRef = useRef(null)
-  const touch = useRef(null)
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const touch = useRef<TouchState | null>(null)
 
   // Size the canvas to fit the wrapper, honoring devicePixelRatio.
   useEffect(() => {
     const wrap = wrapRef.current
     const canvas = canvasRef.current
     if (!wrap || !canvas) return undefined
-    const resize = () => {
+    const resize = (): void => {
       const w = wrap.clientWidth
       const h = wrap.clientHeight
       if (!w || !h) return
@@ -34,7 +48,7 @@ export default function BoardCanvas({ game }) {
     return () => ro.disconnect()
   }, [canvasRef, viewRef])
 
-  const onPointerDown = (e) => {
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>): void => {
     audio.initAudio()
     if (touch.current) {
       // A second finger anywhere = hold swap.
@@ -56,7 +70,7 @@ export default function BoardCanvas({ game }) {
     }
   }
 
-  const onPointerMove = (e) => {
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
     const t = touch.current
     if (!t || e.pointerId !== t.id) return
     e.preventDefault()
@@ -75,7 +89,7 @@ export default function BoardCanvas({ game }) {
     if (t.accY <= -step) t.accY = 0 // upward drags are reserved for hard drop
   }
 
-  const onPointerUp = (e) => {
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>): void => {
     const t = touch.current
     if (!t || e.pointerId !== t.id) return
     touch.current = null
@@ -89,7 +103,7 @@ export default function BoardCanvas({ game }) {
     if (!t.moved && dt < 260) api.rotate(1)
   }
 
-  const onPointerCancel = () => { touch.current = null }
+  const onPointerCancel = (): void => { touch.current = null }
 
   return (
     <div

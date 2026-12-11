@@ -1,6 +1,14 @@
-import { MiniPiece, formatTime } from './Hud.jsx'
+import type { CSSProperties } from 'react'
+import { MiniPiece, formatTime } from './Hud'
+import type { UseGameResult, GameSettings } from '../hooks/useGame'
 
-function Toggle({ label, checked, onChange }) {
+function Toggle({
+  label, checked, onChange,
+}: {
+  label: string
+  checked: boolean
+  onChange: (v: boolean) => void
+}) {
   return (
     <label className="toggle">
       <input
@@ -14,7 +22,12 @@ function Toggle({ label, checked, onChange }) {
   )
 }
 
-function SettingsPanel({ settings, updateSettings }) {
+function SettingsPanel({
+  settings, updateSettings,
+}: {
+  settings: GameSettings
+  updateSettings: (patch: Partial<GameSettings>) => void
+}) {
   return (
     <div className="settings" onPointerDown={(e) => e.stopPropagation()}>
       <Toggle label="Sound" checked={settings.sound} onChange={(v) => updateSettings({ sound: v })} />
@@ -25,7 +38,7 @@ function SettingsPanel({ settings, updateSettings }) {
   )
 }
 
-const CONTROLS = [
+const CONTROLS: [string, string][] = [
   ['← →', 'Move'],
   ['↓', 'Soft drop'],
   ['Space', 'Hard drop'],
@@ -36,7 +49,7 @@ const CONTROLS = [
   ['P', 'Pause'],
 ]
 
-const TOUCH_HINTS = [
+const TOUCH_HINTS: [string, string][] = [
   ['Drag', 'Move'],
   ['Drag ↓', 'Soft drop'],
   ['Swipe ↑', 'Hard drop'],
@@ -44,13 +57,13 @@ const TOUCH_HINTS = [
   ['2nd finger', 'Hold'],
 ]
 
-function TitleScreen({ game }) {
+function TitleScreen({ game }: { game: UseGameResult }) {
   const { api, best, settings, updateSettings } = game
   return (
     <div className="overlay overlay--title" onPointerDown={api.start}>
       <div className="floaters" aria-hidden="true">
-        {['I', 'O', 'T', 'S', 'Z', 'J', 'L'].map((t, i) => (
-          <span key={t} className="floater" style={{ '--i': i, '--d': `${(i % 4) + 5}s` }}>
+        {(['I', 'O', 'T', 'S', 'Z', 'J', 'L'] as const).map((t, i) => (
+          <span key={t} className="floater" style={{ '--i': i, '--d': `${(i % 4) + 5}s` } as CSSProperties}>
             <MiniPiece type={t} small />
           </span>
         ))}
@@ -88,7 +101,7 @@ function TitleScreen({ game }) {
   )
 }
 
-function PauseScreen({ game }) {
+function PauseScreen({ game }: { game: UseGameResult }) {
   const { api, settings, updateSettings } = game
   return (
     <div className="overlay" onPointerDown={api.pauseToggle}>
@@ -104,10 +117,10 @@ function PauseScreen({ game }) {
   )
 }
 
-function GameOverScreen({ game }) {
+function GameOverScreen({ game }: { game: UseGameResult }) {
   const { hud, best, isNewBest, api } = game
   const pps = hud.elapsedMs > 1000 ? (hud.pieces / (hud.elapsedMs / 1000)).toFixed(2) : '0.00'
-  const stats = [
+  const stats: [string, string | number][] = [
     ['LINES', hud.lines],
     ['LEVEL', hud.level],
     ['TIME', formatTime(hud.elapsedMs)],
@@ -144,7 +157,7 @@ function GameOverScreen({ game }) {
   )
 }
 
-export default function Overlays({ game }) {
+export default function Overlays({ game }: { game: UseGameResult }) {
   const state = game.hud.gameState
   if (state === 'ready') return <TitleScreen game={game} />
   if (state === 'paused') return <PauseScreen game={game} />

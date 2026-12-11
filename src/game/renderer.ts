@@ -1,24 +1,61 @@
 // Canvas renderer: neon blocks, ghost piece, particles, flashes, screen shake.
 // Pure drawing — reads engine state, mutates the fx object it is given.
 
-import { COLS, TOTAL_ROWS, HIDDEN, SHAPES } from './constants.js'
+import { COLS, TOTAL_ROWS, HIDDEN, SHAPES } from './constants'
+import type { Engine } from './engine'
+
+export interface View {
+  cell: number
+  boardW: number
+  boardH: number
+  dpr: number
+}
+
+export interface Particle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  life: number
+  maxLife: number
+  size: number
+  color: string
+  gravity: number
+}
+
+export interface Flash {
+  row: number
+  born: number
+}
+
+export interface Fx {
+  particles: Particle[]
+  flashes: Flash[]
+  shake: number
+  shakeSeed: number
+}
+
+export interface RenderOpts {
+  ghost?: boolean
+  shakeEnabled?: boolean
+}
 
 const MAX_PARTICLES = 500
 
-export function makeFx() {
+export function makeFx(): Fx {
   return { particles: [], flashes: [], shake: 0, shakeSeed: Math.random() * 1000 }
 }
 
-export function addShake(fx, amount) {
+export function addShake(fx: Fx, amount: number): void {
   fx.shake = Math.min(24, fx.shake + amount)
 }
 
-export function addFlash(fx, rows) {
+export function addFlash(fx: Fx, rows: number[]): void {
   const now = performance.now()
   for (const row of rows) fx.flashes.push({ row, born: now })
 }
 
-function burst(fx, x, y, color, count, speed = 1) {
+function burst(fx: Fx, x: number, y: number, color: string, count: number, speed = 1): void {
   for (let i = 0; i < count; i++) {
     if (fx.particles.length >= MAX_PARTICLES) fx.particles.shift()
     const angle = Math.random() * Math.PI * 2
@@ -36,7 +73,14 @@ function burst(fx, x, y, color, count, speed = 1) {
   }
 }
 
-export function clearBurst(fx, rows, colorFor, cell, boardOffsetX, boardOffsetY) {
+export function clearBurst(
+  fx: Fx,
+  rows: number[],
+  colorFor: (c: number, r: number) => string,
+  cell: number,
+  boardOffsetX: number,
+  boardOffsetY: number,
+): void {
   for (const row of rows) {
     const y = boardOffsetY + (row - HIDDEN + 0.5) * cell
     for (let c = 0; c < COLS; c++) {
@@ -46,16 +90,16 @@ export function clearBurst(fx, rows, colorFor, cell, boardOffsetX, boardOffsetY)
   }
 }
 
-export function perfectClearBurst(fx, cell, boardW, boardH) {
+export function perfectClearBurst(fx: Fx, boardW: number, boardH: number): void {
   const colors = ['#ff0a54', '#ff8500', '#ffd60a', '#38b000', '#00e5ff', '#3a86ff', '#c77dff']
   for (let i = 0; i < 10; i++) {
     const x = Math.random() * boardW
     const y = Math.random() * boardH * 0.7
-    burst(fx, x, y, colors[i % colors.length], 14, 2.2)
+    burst(fx, x, y, colors[i % colors.length] as string, 14, 2.2)
   }
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath()
   ctx.moveTo(x + r, y)
   ctx.arcTo(x + w, y, x + w, y + h, r)
@@ -65,7 +109,30 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath()
 }
 
-function drawBlock(ctx, px, py, size, color, glow = 0.35, alpha = 1) {
+function hexToRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+export function lighten(hex: string, amt: number): string {
+  const [r, g, b] = hexToRgb(hex)
+  return `rgb(${Math.round(r + (255 - r) * amt)}, ${Math.round(g + (255 - g) * amt)}, ${Math.round(b + (255 - b) * amt)})`
+}
+
+export function darken(hex: string, amt: number): string {
+  const [r, g, b] = hexToRgb(hex)
+  return `rgb(${Math.round(r * (1 - amt))}, ${Math.round(g * (1 - amt))}, ${Math.round(b * (1 - amt))})`
+}
+
+function drawBlock(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  size: number,
+  color: string,
+  glow = 0.35,
+  alpha = 1,
+): void {
   const r = Math.max(2, size * 0.14)
   const pad = size * 0.06
   const s = size - pad * 2
@@ -88,22 +155,13 @@ function drawBlock(ctx, px, py, size, color, glow = 0.35, alpha = 1) {
   ctx.restore()
 }
 
-function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16)
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-}
-
-export function lighten(hex, amt) {
-  const [r, g, b] = hexToRgb(hex)
-  return `rgb(${Math.round(r + (255 - r) * amt)}, ${Math.round(g + (255 - g) * amt)}, ${Math.round(b + (255 - b) * amt)})`
-}
-
-export function darken(hex, amt) {
-  const [r, g, b] = hexToRgb(hex)
-  return `rgb(${Math.round(r * (1 - amt))}, ${Math.round(g * (1 - amt))}, ${Math.round(b * (1 - amt))})`
-}
-
-export function drawFrame(ctx, engine, fx, view, opts) {
+export function drawFrame(
+  ctx: CanvasRenderingContext2D,
+  engine: Engine,
+  fx: Fx,
+  view: View,
+  opts: RenderOpts,
+): void {
   const { cell, boardW, boardH, dpr } = view
   const now = performance.now()
 

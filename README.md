@@ -1,7 +1,7 @@
 # NEON TETRIS ULTRA 🎮
 
-The most over-the-top Tetris clone you've ever seen. React + Vite, zero runtime
-dependencies, zero audio assets — every sound and the entire chiptune
+The most over-the-top Tetris clone you've ever seen. **TypeScript** + React + Vite,
+zero runtime dependencies, zero audio assets — every sound and the entire chiptune
 soundtrack are synthesized live with WebAudio.
 
 ## Features
@@ -25,6 +25,8 @@ soundtrack are synthesized live with WebAudio.
   (dual-oscillator lead + pumping bass), all toggleable
 
 **Production-ready**
+- Written in strict TypeScript (`tsc --noEmit` clean, discriminated-union engine
+  events, no `any` in the game core)
 - Touch-first: swipe gestures on the board (drag = move, drag ↓ = soft drop,
   swipe ↑ = hard drop, tap = rotate, second finger = hold) plus an on-screen
   button cluster on coarse-pointer devices
@@ -39,9 +41,10 @@ soundtrack are synthesized live with WebAudio.
 ```bash
 npm install
 npm run dev        # dev server on :5173
-npm test           # engine unit tests
-npm run build      # production bundle -> dist/
-npm run serve      # static server for dist/ on 0.0.0.0:4173
+npm test           # engine unit tests (vitest)
+npm run typecheck  # tsc --noEmit
+npm run build      # typecheck + production bundle -> dist/
+npm run serve      # static server for dist/ on 0.0.0.0:4173 (node server.ts)
 ```
 
 ## Play from your phone (tailnet)
@@ -77,12 +80,12 @@ tap to rotate, second finger to hold — or use the on-screen buttons.
 ## Layout
 
 ```
-src/game/constants.js  board, shapes, SRS kick tables, scoring tables
-src/game/engine.js     pure game engine (no DOM) — the tested core
-src/game/renderer.js   canvas renderer: blocks, particles, shake, flashes
-src/game/audio.js      WebAudio synth SFX + Korobeiniki chiptune scheduler
-src/hooks/useGame.js   React glue: rAF loop, DAS, input, events, HUD state
-src/components/        canvas, HUD, touch controls, overlays
-server.mjs             zero-dependency static server (SPA fallback)
-tests/engine.test.js   vitest suite for the engine
+src/game/constants.ts  board, shapes, SRS kick tables, scoring tables
+src/game/engine.ts     pure game engine (no DOM) — the tested core
+src/game/renderer.ts   canvas renderer: blocks, particles, shake, flashes
+src/game/audio.ts      WebAudio synth SFX + Korobeiniki chiptune scheduler
+src/hooks/useGame.ts   React glue: rAF loop, DAS, input, events, HUD state
+src/components/        canvas, HUD, touch controls, overlays (TSX)
+server.ts              zero-dependency static server (SPA fallback, Node TS)
+tests/engine.test.ts   vitest suite for the engine
 ```
