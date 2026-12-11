@@ -1,0 +1,14 @@
+{
+  "name": "Neon Tetris Ultra",
+  "short_name": "NeonTetris",
+  "description": "The most over-the-top neon arcade Tetris clone.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#05030f",
+  "theme_color": "#05030f",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

@@ -1,0 +1,10 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Logs & misc
+*.log
+npm-debug.log*
+.DS_Store
